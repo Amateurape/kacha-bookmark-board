@@ -6,6 +6,11 @@ const currentPathEl = $('current-path');
 const columnsSelect = $('columns-select');
 const thumbModeSelect = $('thumb-mode-select');
 const shotBtn = $('shot-btn');
+const shotStats = $('shot-stats');
+const statRows = Array.from(shotStats.querySelectorAll('.shot-stats-row')).map((row) => ({
+  label: row.querySelector('.shot-stats-label'),
+  value: row.querySelector('.shot-stats-value'),
+}));
 const clearBtn = $('clear-btn');
 const searchInput = $('search-input');
 const statusEl = $('status');
@@ -32,6 +37,119 @@ let currentLinks = [];
 let cache = {};
 let renderToken = 0;
 let expanded = new Set();
+
+// 截图任务状态：批量（含子文件夹）与单张重拍互斥；批量运行中按钮变成「停止生成」
+const SHOT_LABEL = '生成 / 更新快照';
+const SHOT_STOP_LABEL = '停止生成';
+let batchRunning = false;
+let oneRunning = false;
+let shotStopRequested = false;
+
+function shotBusy() { return batchRunning || oneRunning; }
+function setShotBtnRunning(on) {
+  shotBtn.textContent = on ? SHOT_STOP_LABEL : SHOT_LABEL;
+  shotBtn.classList.toggle('running', on);
+  shotBtn.title = on
+    ? '正在生成快照：点一下可随时停止，已拍好的会保留'
+    : '为选中文件夹及其所有子文件夹生成快照：已有的自动跳过。要单独重拍某一张，右键点那张卡片';
+}
+
+/* ---------- 侧栏底部统计面板：选中文件夹即更新 ---------- */
+let statsCache = null;   // { folderId, ts, total, cached, need, folders }
+let statsSeq = 0;        // 作废进行中的统计（切文件夹）
+const STATS_EMPTY = [
+  ['共计收藏链接', '—', 'muted'],
+  ['待更新快照', '—', 'muted'],
+  ['预计耗时', '—', 'muted'],
+];
+
+function setStatRows(rows) {
+  statRows.forEach((el, i) => {
+    const r = rows[i] || ['', '—', 'muted'];
+    el.label.textContent = r[0];
+    el.value.textContent = r[1];
+    el.value.className = 'shot-stats-value' + (r[2] ? ' ' + r[2] : '');
+  });
+}
+
+// 每张实测 5~8 秒，用 6 秒做估算
+function estimateMinutes(count) {
+  const m = Math.max(1, Math.round((count * 6) / 60));
+  return m >= 60 ? `${Math.round((m / 60) * 10) / 10} 小时` : `${m} 分钟`;
+}
+
+// 空闲态：三行固定为「链接数 / 待更新 / 预计耗时」
+function renderStatsIdle(st) {
+  shotStats.classList.remove('running');
+  if (!st) { setStatRows(STATS_EMPTY); return; }
+  if (!st.total) {
+    setStatRows([
+      ['共计收藏链接', '0 个', 'muted'],
+      ['待更新快照', '0 个', 'muted'],
+      ['预计耗时', '—', 'muted'],
+    ]);
+    return;
+  }
+  setStatRows([
+    ['共计收藏链接', `${st.total} 个`],
+    ['待更新快照', st.need ? `${st.need} 个` : '已全部更新', st.need ? 'hot' : 'muted'],
+    ['预计耗时', st.need ? estimateMinutes(st.need) : '—', st.need ? '' : 'muted'],
+  ]);
+}
+
+function renderStatsLoading(text) {
+  shotStats.classList.remove('running');
+  setStatRows([
+    ['共计收藏链接', text || '统计中…', 'muted'],
+    ['待更新快照', '…', 'muted'],
+    ['预计耗时', '…', 'muted'],
+  ]);
+}
+
+// 运行态：中行改成进度，末行改成剩余时间
+function renderStatsRunning(total, done, startedAt) {
+  shotStats.classList.add('running');
+  const elapsed = Math.max(0, (Date.now() - startedAt) / 1000);
+  const perItem = done > 0 ? elapsed / done : 6;
+  const leftMin = Math.max(0, Math.round(((total - done) * perItem) / 60));
+  setStatRows([
+    ['共计收藏链接', `${total} 个`],
+    ['生成进度', `${done} / ${total}`, 'hot'],
+    ['剩余约', leftMin ? `${leftMin} 分钟` : '不到 1 分钟', leftMin ? '' : 'muted'],
+  ]);
+}
+
+// 统计当前文件夹（含全部子文件夹）的链接总数、待更新数与预计耗时。
+// 只查缓存键、不读图；15 秒内同一文件夹复用结果，避免反复扫 IndexedDB
+async function refreshShotStats({ reuse = true } = {}) {
+  const seq = ++statsSeq;
+  if (!selectedFolder) { renderStatsIdle(null); return; }
+  const folderId = selectedFolder.id;
+  if (reuse && statsCache && statsCache.folderId === folderId && Date.now() - statsCache.ts < 15000) {
+    if (!batchRunning) renderStatsIdle(statsCache);
+    return;
+  }
+  if (batchRunning) return;      // 运行中由进度渲染接管，别被统计覆盖
+  renderStatsLoading('统计中…');
+  const res = await collectFolderLinks(folderId);
+  if (seq !== statsSeq || batchRunning) return;
+  let cached = 0;
+  for (let i = 0; i < res.links.length; i += 16) {
+    const slice = res.links.slice(i, i + 16);
+    const hits = await Promise.all(slice.map((l) => hasCachedShot(l.url)));
+    cached += hits.filter(Boolean).length;
+    if (seq !== statsSeq || batchRunning) return;
+    if (res.links.length > 80) {
+      renderStatsLoading(`统计中 ${Math.min(i + 16, res.links.length)}/${res.links.length}`);
+    }
+  }
+  statsCache = {
+    folderId, ts: Date.now(), total: res.links.length,
+    cached, need: res.links.length - cached, folders: res.folders,
+  };
+  if (seq !== statsSeq || batchRunning) return;
+  renderStatsIdle(statsCache);
+}
 
 function isValidUrl(url) { return /^https?:\/\//i.test(url || ''); }
 function hostOf(url) { try { return new URL(url).hostname.replace(/^www\./, ''); } catch { return ''; } }
@@ -89,7 +207,19 @@ let shotDb = null;
 function openShotDb() {
   if (shotDb) return Promise.resolve(shotDb);
   return new Promise((resolve, reject) => {
-    const req = indexedDB.open('bookmarkBoardShots', 1);
+    // 打不开数据库时必须尽快失败：否则所有 await 会永远挂起，
+    // 表现为「统计中…」不结束、缩略图一直不显示
+    let settled = false;
+    const fail = (err) => { if (!settled) { settled = true; reject(err); } };
+    const timer = setTimeout(() => fail(new Error('IndexedDB 打开超时')), 5000);
+    let req;
+    try {
+      req = indexedDB.open('bookmarkBoardShots', 1);
+    } catch (e) {
+      clearTimeout(timer);
+      reject(e);
+      return;
+    }
     req.onupgradeneeded = () => {
       const db = req.result;
       if (!db.objectStoreNames.contains('shots')) {
@@ -97,8 +227,16 @@ function openShotDb() {
         store.createIndex('ts', 'ts', { unique: false });
       }
     };
-    req.onsuccess = () => { shotDb = req.result; resolve(shotDb); };
-    req.onerror = () => reject(req.error);
+    req.onsuccess = () => {
+      clearTimeout(timer);
+      settled = true;
+      shotDb = req.result;
+      resolve(shotDb);
+    };
+    req.onerror = () => {
+      clearTimeout(timer);
+      fail(req.error || new Error('IndexedDB 打开失败'));
+    };
   });
 }
 function txDone(tx) {
@@ -123,6 +261,18 @@ async function getCachedShot(url) {
       setTimeout(() => resolve(null), 3000);
     });
   } catch { return null; }
+}
+// 只判断有没有缓存（不读 dataURL）：批量预扫几百个网址时，避免把图全读进内存
+async function hasCachedShot(url) {
+  try {
+    const db = await openShotDb();
+    return await new Promise((resolve) => {
+      const r = db.transaction('shots', 'readonly').objectStore('shots').getKey(url);
+      r.onsuccess = () => resolve(r.result !== undefined);
+      r.onerror = () => resolve(false);
+      setTimeout(() => resolve(false), 3000);
+    });
+  } catch { return false; }
 }
 async function putCachedShot(url, dataUrl) {
   try {
@@ -587,7 +737,7 @@ async function captureShot(url) {
       if (typeof dataUrl === 'string' && dataUrl.startsWith('data:image/')) break;
       dataUrl = null;
     }
-    if (!dataUrl) throw new Error('截图失败（重试 3 次仍未取得图像）');
+    if (!dataUrl) throw new Error('快照失败（重试 3 次仍未取得图像）');
     await putCachedShot(url, dataUrl);
     return dataUrl;
   } finally {
@@ -603,57 +753,165 @@ async function closeShotWindow() {
   await forceCloseWindow(id);
 }
 
-// 生成网页截图：默认只补拍缺失的（已有的跳过，断点续传）；force=true 时全部重拍
-async function generateScreenshots(force) {
-  if (!selectedFolder || !currentLinks.length) { setStatus('请先选一个含链接的文件夹'); return; }
-  if (shotBtn.disabled) { setStatus('正在截图，请稍等这一批结束…'); return; }
-  const stale = await cleanupStaleWindows(); // 先清掉上次可能卡住的窗口
-  if (stale) setStatus(`已清理 ${stale} 个遗留截图窗口，开始截图…`);
+// 递归收集某文件夹下所有网页链接（含全部子孙文件夹），按 url 去重；同时数出子文件夹个数
+async function collectFolderLinks(folderId) {
+  const subtree = await withTimeout(
+    new Promise((resolve) => chrome.bookmarks.getSubTree(folderId, resolve)), 10000, []);
+  const links = [];
+  const seen = new Set();
+  let folders = 0;
+  const walk = (node) => {
+    if (!node) return;
+    if (node.url) {
+      // 书签节点：只收 http(s)，javascript: / chrome:// 等一律忽略
+      if (isValidUrl(node.url) && !seen.has(node.url)) {
+        seen.add(node.url);
+        links.push({ url: node.url, title: node.title || node.url });
+      }
+      return;
+    }
+    for (const child of node.children || []) {
+      if (!child.url) folders += 1; // 没有 url 的节点才是文件夹
+      walk(child);
+    }
+  };
+  walk(subtree && subtree[0]);
+  return { links, folders };
+}
+
+// 把拍到的截图贴到卡片上（只对当前文件夹的卡片调用）
+function applyShotToCard(card, shot, title, url) {
+  const thumb = card.querySelector('.thumb');
+  if (!thumb) return;
+  const cover = thumb.querySelector('.title-cover');
+  if (cover) cover.remove();
+  const img = thumb.querySelector('img');
+  if (!img) return;
+  img.onerror = () => applyFallback(img, title, url, 'title');
+  img.style.display = 'block';
+  img.src = shot;
+}
+
+// 生成网页截图：默认作用于当前文件夹及其所有子文件夹，只补拍缺失的（已有的跳过，断点续传）；
+// force=true 时全部重拍；deep=false 时只处理当前层（右键菜单用）
+async function generateScreenshots(force, deep = true) {
+  // 运行中再点一次 = 请求停止（按钮此时显示「停止截图」）
+  if (batchRunning) { shotStopRequested = true; setStatus('正在停止…这一张拍完就停，已拍好的会保留'); return; }
+  if (oneRunning) { setStatus('正在重拍单张，请稍等'); return; }
+  if (!selectedFolder) { setStatus('请先选一个文件夹'); return; }
+
+  // 立刻占位，避免统计阶段被连点两次开出两条并发批次
+  batchRunning = true;
+  shotStopRequested = false;
+  setShotBtnRunning(true);
+  statsSeq += 1;          // 作废进行中的统计，避免它稍后覆盖进度
+  renderStatsLoading('统计中…');
   const token = renderToken;
-  // 作用于当前文件夹的全部链接，不受搜索筛选影响（grid 只含当前文件夹的卡片）
-  const cards = Array.from(grid.children);
-  if (!cards.length) return;
-  shotBtn.disabled = true;
-  let done = 0, skipped = 0, fresh = 0;
+  let done = 0, skipped = 0, fresh = 0, stopped = false;
+  let links = [];
+  let folders = 0;
+  let scope = '本文件夹';
   const errors = [];
 
-  for (const card of cards) {
-    if (token !== renderToken) break;
-    const url = card.href;
-    const title = card.querySelector('.card-title').textContent;
-    let shot = force ? null : await getCachedShot(url);
-    if (shot) {
-      skipped += 1;
-    } else {
-      try { shot = await captureShot(url); fresh += 1; }
-      catch (e) { errors.push(hostOf(url) + ': ' + (e && e.message ? e.message : String(e))); shot = null; }
+  try {
+    const stale = await cleanupStaleWindows(); // 先清掉上次可能卡住的窗口
+    links = currentLinks.map((l) => ({ url: l.url, title: l.title }));
+    if (deep) {
+      setStatus('正在统计该文件夹下的所有链接…');
+      const res = await collectFolderLinks(selectedFolder.id);
+      links = res.links;
+      folders = res.folders;
     }
-    if (token !== renderToken) break;
-    if (shot) {
-      const thumb = card.querySelector('.thumb');
-      const cover = thumb.querySelector('.title-cover');
-      if (cover) cover.remove();
-      const img = thumb.querySelector('img');
-      img.onerror = () => applyFallback(img, title, url, 'title');
-      img.style.display = 'block';
-      img.src = shot;
+    if (token !== renderToken) { stopped = true; return; }
+    if (!links.length) {
+      setStatus(folders ? `这个文件夹下的 ${folders} 个子文件夹里没有可生成快照的网页` : '请先选一个含链接的文件夹');
+      statsCache = { folderId: selectedFolder.id, ts: Date.now(), total: 0, cached: 0, need: 0, folders };
+      renderStatsIdle(statsCache);
+      return;
     }
-    done += 1;
-    setStatus(`网页截图 ${done}/${cards.length}${skipped ? `（跳过已有 ${skipped} 张）` : ''}`);
+    scope = deep && folders ? `含 ${folders} 个子文件夹` : '本文件夹';
+
+    // 先批量查一遍已有缓存（只查键、分批限流）：用于告知规模，并在全部已有时直接结束
+    const cachedUrls = new Set();
+    if (!force) {
+      for (let i = 0; i < links.length; i += 16) {
+        setStatus(`正在检查已有快照 ${Math.min(i + 16, links.length)}/${links.length}…`);
+        const slice = links.slice(i, i + 16);
+        const hits = await Promise.all(slice.map((l) => hasCachedShot(l.url)));
+        slice.forEach((l, k) => { if (hits[k]) cachedUrls.add(l.url); });
+        if (token !== renderToken) { stopped = true; return; }
+      }
+    }
+    const need = links.length - cachedUrls.size;
+    if (!need) {
+      setStatus(`该文件夹${folders ? `连同 ${folders} 个子文件夹` : ''}的快照已是最新（共 ${links.length} 张）。想重拍某一张，右键点那张卡片`);
+      statsCache = { folderId: selectedFolder.id, ts: Date.now(), total: links.length, cached: links.length, need: 0, folders };
+      renderStatsIdle(statsCache);
+      return;
+    }
+    // 数量大时先确认：每张约 6 秒，且全程会反复弹窗抢前台
+    if (need > 50) {
+      const estMin = Math.max(1, Math.round((need * 6) / 60));
+      const ok = confirm(`当前文件夹${folders ? `连同 ${folders} 个子文件夹` : ''}共有 ${links.length} 个网页，其中 ${need} 张需要新拍。\n\n按每张约 6 秒估算，需要约 ${estMin} 分钟，期间会不断弹出截图窗口、抢占前台。\n\n开始后可随时点「停止生成」中断，已拍好的会保留。`);
+      if (!ok) {
+        setStatus(`已取消（共需新拍 ${need} 张）`);
+        statsCache = { folderId: selectedFolder.id, ts: Date.now(), total: links.length, cached: cachedUrls.size, need, folders };
+        renderStatsIdle(statsCache);
+        return;
+      }
+    }
+    setStatus(`${stale ? `已清理 ${stale} 个遗留窗口，` : ''}开始生成快照（${scope}，共 ${links.length} 张，需新拍 ${need} 张）`);
+    const startedAt = Date.now();
+    renderStatsRunning(links.length, 0, startedAt);
+
+    // 只有当前文件夹的链接有卡片，截图后即时刷新；子文件夹里的只写缓存，切过去时自动显示
+    // 用原始 href 属性与解析后 URL 双 key，避免规范化差异导致贴不上
+    const cardByUrl = new Map();
+    for (const card of grid.children) {
+      const raw = card.getAttribute('href');
+      if (raw) cardByUrl.set(raw, card);
+      if (card.href && card.href !== raw) cardByUrl.set(card.href, card);
+    }
+
+    for (const link of links) {
+      if (token !== renderToken || shotStopRequested) { stopped = true; break; }
+      const url = link.url;
+      let shot = null;
+      if (!force && cachedUrls.has(url)) {
+        skipped += 1; // 已有缓存：跳过，不重拍也不重贴（卡片上本来就在显示）
+      } else {
+        try { shot = await captureShot(url); fresh += 1; }
+        catch (e) { errors.push(hostOf(url) + ': ' + (e && e.message ? e.message : String(e))); shot = null; }
+      }
+      if (token !== renderToken) { stopped = true; break; }
+      if (shot) {
+        const card = cardByUrl.get(url);
+        if (card) applyShotToCard(card, shot, link.title, url);
+      }
+      done += 1;
+      setStatus(`快照 ${done}/${links.length} · ${hostOf(url) || '链接'}（${scope}，需新拍 ${need} 张，点按钮可停）`);
+      renderStatsRunning(links.length, done, startedAt);
+    }
+  } finally {
+    batchRunning = false;
+    setShotBtnRunning(false);
   }
 
-  shotBtn.disabled = false;
-  const total = cards.length;
   if (token !== renderToken) return;
-  if (errors.length) {
-    setStatus(`完成 ${done}/${total}，失败 ${errors.length}：${errors[0]}（再点一次只补拍失败的；也可右键单张重拍）`);
+  if (stopped) {
+    setStatus(`已停止：处理 ${done}/${links.length}，新拍 ${fresh} 张${errors.length ? `，失败 ${errors.length} 张` : ''}（再点按钮继续，已拍好的不会重拍）`);
+  } else if (errors.length) {
+    setStatus(`完成 ${done}/${links.length}，失败 ${errors.length}：${errors[0]}（再点一次只补拍失败的；也可右键单张重拍）`);
   } else if (!fresh) {
-    setStatus(`当前文件夹的截图已是最新（共 ${total} 张）。想重拍某一张，右键点那张卡片`);
+    setStatus(`该文件夹${folders ? `连同 ${folders} 个子文件夹` : ''}的快照已是最新（共 ${links.length} 张）。想重拍某一张，右键点那张卡片`);
   } else if (skipped) {
-    setStatus(`截图完成：新拍 ${fresh} 张，跳过已有 ${skipped} 张`);
+    setStatus(`快照完成：新拍 ${fresh} 张，跳过已有 ${skipped} 张（共 ${links.length} 张，${scope}）`);
   } else {
-    setStatus(`截图完成，共 ${fresh} 张`);
+    setStatus(`快照完成，共 ${fresh} 张（${scope}）`);
   }
+  // 拍完重新统计：待更新数与预计耗时立刻反映最新状态
+  statsCache = null;
+  await refreshShotStats({ reuse: false });
 }
 
 /* ---------- 卡片与渲染 ---------- */
@@ -695,6 +953,8 @@ function makeCard(link) {
 
 async function renderBoard() {
   const token = ++renderToken;
+  // 换文件夹就重新统计（同一文件夹 15 秒内复用上次结果，不会重复扫 IndexedDB）
+  refreshShotStats();
   const mode = VALID_MODES.includes(thumbModeSelect.value) ? thumbModeSelect.value : 'title';
   grid.innerHTML = '';
   currentLinks = [];
@@ -712,8 +972,9 @@ async function renderBoard() {
   currentLinks = children.filter((c) => isValidUrl(c.url));
   if (!currentLinks.length) {
     empty.hidden = false;
-    emptyText.textContent = '这个文件夹里没有网页链接';
-    setStatus('');
+    // 只有子文件夹没有直接书签的父文件夹很常见：说明可以直接用按钮一次性补拍
+    emptyText.textContent = '这个文件夹里没有直接的书签。子文件夹里的可点左侧栏查看，或直接点「生成 / 更新快照」批量生成全部子文件夹';
+    if (!batchRunning) setStatus('');
     return;
   }
   empty.hidden = true;
@@ -816,15 +1077,16 @@ function ctxItem(label, hint, onClick) {
 function showCtxMenu(card, x, y) {
   const el = getCtxEl();
   el.textContent = '';
-  el.appendChild(ctxItem('重拍这张截图', '', () => refreshOneShot(card)));
-  el.appendChild(ctxItem('清除这张的截图', '', () => clearOneShot(card)));
+  el.appendChild(ctxItem('重拍这张快照', '', () => refreshOneShot(card)));
+  el.appendChild(ctxItem('清除这张的快照', '', () => clearOneShot(card)));
 
   const sep = document.createElement('div');
   sep.className = 'ctx-sep';
   el.appendChild(sep);
 
   const total = grid.children.length;
-  el.appendChild(ctxItem('重拍本文件夹全部', `${total} 张`, () => generateScreenshots(true)));
+  el.appendChild(ctxItem('重拍本文件夹全部', `${total} 张`, () => generateScreenshots(true, false)));
+  el.appendChild(ctxItem('重拍本文件夹 + 子文件夹', '全部重拍', () => generateScreenshots(true, true)));
 
   el.hidden = false;
   // 贴边时把菜单收回视口内
@@ -839,27 +1101,23 @@ function showCtxMenu(card, x, y) {
 // 单张重拍：拍成功才覆盖，失败保留原图
 async function refreshOneShot(card) {
   if (!card || !card.href) return;
-  if (shotBtn.disabled) { setStatus('正在批量截图，等这一批结束再单张重拍'); return; }
+  if (shotBusy()) { setStatus('正在生成快照，等这一批结束再单张重拍'); return; }
   const url = card.href;
   const title = card.querySelector('.card-title').textContent;
-  setStatus('正在重拍这张截图…');
-  shotBtn.disabled = true;
+  setStatus('正在重拍这张快照…');
+  oneRunning = true;
   try {
     const shot = await captureShot(url);
     if (typeof shot !== 'string' || !shot.startsWith('data:image/')) throw new Error('未取得图像');
-    const thumb = card.querySelector('.thumb');
-    const cover = thumb.querySelector('.title-cover');
-    if (cover) cover.remove();
-    const img = thumb.querySelector('img');
-    img.onerror = () => applyFallback(img, title, url, 'title');
-    img.style.display = 'block';
-    img.src = shot;
-    setStatus('这张截图已更新');
+    applyShotToCard(card, shot, title, url);
+    setStatus('这张快照已更新');
   } catch (e) {
     setStatus(`这张重拍失败：${e && e.message ? e.message : String(e)}（原图保留）`);
   } finally {
-    shotBtn.disabled = false;
+    oneRunning = false;
   }
+  statsCache = null;
+  refreshShotStats({ reuse: false });
 }
 
 // 单张清除：只删这条网址的截图，卡片回到标题封面
@@ -872,7 +1130,9 @@ async function clearOneShot(card) {
   saveCache();
   const img = card.querySelector('.thumb img');
   if (img) applyFallback(img, title, url, 'title');
-  setStatus('已清除这张的截图（右键可重拍）');
+  setStatus('已清除这张的快照（右键可重拍）');
+  statsCache = null;
+  refreshShotStats({ reuse: false });
 }
 
 /* ---------- 初始化 ---------- */
@@ -895,10 +1155,29 @@ async function init() {
   });
   shotBtn.addEventListener('click', () => generateScreenshots(false));
   clearBtn.addEventListener('click', async () => {
-    cache = {};
-    saveCache();
-    await clearCachedShots();     // 全局清空——只有这个按钮作用于所有文件夹
-    setStatus('已清除所有文件夹的缓存（点「生成 / 更新截图」可只重拍当前文件夹）');
+    if (shotBusy()) { setStatus('正在生成快照，等这一批结束再清除'); return; }
+    if (!selectedFolder) { setStatus('请先选一个文件夹'); return; }
+    setStatus('正在统计要清除的范围…');
+    const res = await collectFolderLinks(selectedFolder.id);
+    if (!res.links.length) {
+      setStatus('这个文件夹下没有可清除的快照');
+      return;
+    }
+    const scope = res.folders ? `当前文件夹连同 ${res.folders} 个子文件夹` : '当前文件夹';
+    const ok = confirm(`将清除${scope}的快照缓存，共 ${res.links.length} 个链接。\n\n其他文件夹不受影响；清除后这些卡片会回到标题封面，需要重新「生成 / 更新快照」才会有真实页面。`);
+    if (!ok) { setStatus('已取消清除'); return; }
+    clearBtn.disabled = true;
+    try {
+      await deleteCachedShots(res.links.map((l) => l.url));
+      res.links.forEach((l) => { delete cache[l.url]; });
+      saveCache();
+      setStatus(`已清除${scope}的快照（共 ${res.links.length} 个链接），其他文件夹未受影响`);
+    } finally {
+      clearBtn.disabled = false;
+    }
+    statsCache = { folderId: selectedFolder.id, ts: Date.now(), total: res.links.length, cached: 0, need: res.links.length, folders: res.folders };
+    renderStatsIdle(statsCache);
+    renderBoard();   // 让当前文件夹的卡片立刻回到标题封面
   });
   grid.addEventListener('contextmenu', (e) => {
     const card = e.target.closest('.card');

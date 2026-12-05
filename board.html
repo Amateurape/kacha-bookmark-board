@@ -16,8 +16,22 @@
       <div class="sidebar-sub">文件夹</div>
       <nav id="tree" class="tree" aria-label="收藏夹文件夹"></nav>
       <div class="sidebar-foot">
-        <button id="shot-btn" type="button" class="side-btn" title="为当前选中文件夹补拍截图：已有的自动跳过，只拍缺的。要单独重拍某一张，右键点那张卡片">生成 / 更新截图</button>
-        <button id="clear-btn" type="button" class="side-btn ghost" title="清空所有文件夹的全部缓存，不重新抓取">清除缓存</button>
+        <div id="shot-stats" class="shot-stats" aria-live="polite">
+          <div class="shot-stats-row">
+            <span class="shot-stats-label">共计收藏链接</span>
+            <span class="shot-stats-value muted">—</span>
+          </div>
+          <div class="shot-stats-row">
+            <span class="shot-stats-label">待更新快照</span>
+            <span class="shot-stats-value muted">—</span>
+          </div>
+          <div class="shot-stats-row">
+            <span class="shot-stats-label">预计耗时</span>
+            <span class="shot-stats-value muted">—</span>
+          </div>
+        </div>
+        <button id="shot-btn" type="button" class="side-btn" title="为选中文件夹及其所有子文件夹生成快照：已有的自动跳过，运行中再点一下即停止。要单独重拍某一张，右键点那张卡片">生成 / 更新快照</button>
+        <button id="clear-btn" type="button" class="side-btn ghost" title="清除选中文件夹及其所有子文件夹的既有快照缓存，不影响其他文件夹，不重新抓取">清除既有快照缓存</button>
         <div id="version" class="version"></div>
       </div>
     </aside>

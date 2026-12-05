@@ -160,7 +160,41 @@ body {
   display: flex;
   flex-direction: column;
   gap: 8px;
+  position: relative;
 }
+/* 侧栏底部统计面板：选中文件夹即更新，固定三行（链接数 / 待更新 / 预计耗时）。
+   常显不浮动，跟着侧栏宽度走 */
+.shot-stats {
+  padding: 7px 9px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-muted);
+}
+.shot-stats-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+.shot-stats-row + .shot-stats-row { margin-top: 2px; }
+.shot-stats-label { white-space: nowrap; }
+.shot-stats-value {
+  font-weight: 600;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* muted = 尚无数据或无需处理；hot = 有待办（用强调色点出来） */
+.shot-stats-value.muted { font-weight: 500; color: var(--text-muted); }
+.shot-stats-value.hot { color: var(--accent); }
+/* 批量生成中：整体描边换成强调色，和「停止生成」按钮呼应 */
+.shot-stats.running { border-color: var(--accent); }
 .version {
   font-size: 11px;
   line-height: 1;
@@ -187,6 +221,13 @@ body {
 }
 .side-btn.ghost:hover { color: var(--text); background: var(--surface-hover); }
 .side-btn:disabled { opacity: 0.55; cursor: default; }
+/* 批量截图进行中：按钮变成「停止截图」，用幽灵样式提示它此刻是中断开关 */
+.side-btn.running {
+  background: var(--surface);
+  color: var(--accent);
+  border-color: var(--accent);
+}
+.side-btn.running:hover { background: var(--surface-hover); }
 
 .expand-btn {
   position: fixed;
