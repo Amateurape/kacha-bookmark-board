@@ -1,0 +1,16 @@
+# 临时预览与验证产物
+_preview.html
+_palette.html
+_p_*.html
+_*.png
+!icon16.png
+!icon48.png
+!icon128.png
+_shot*.png
+
+# 编辑器 / 系统
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
