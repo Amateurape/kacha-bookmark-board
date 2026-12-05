@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "书签看板",
-  "version": "1.1.5",
-  "description": "把 Edge 收藏夹中的文件夹显示为可视化卡片看板",
+  "name": "咔嚓书签看板",
+  "version": "1.1.6",
+  "description": "给每个收藏咔嚓一张真实网页快照——把 Edge 收藏夹铺成一屏可视化卡片看板",
   "permissions": [
     "bookmarks",
     "storage",
@@ -14,7 +14,7 @@
     "<all_urls>"
   ],
   "action": {
-    "default_title": "打开书签看板",
+    "default_title": "打开咔嚓书签看板",
     "default_icon": {
       "16": "icon16.png",
       "48": "icon48.png",
