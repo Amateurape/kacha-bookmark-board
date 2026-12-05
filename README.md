@@ -1,4 +1,4 @@
-# Edge 浏览器收藏夹看板 · edge-bookmark-board
+# 书签看板 · edge-bookmark-board
 
 把 Edge 收藏夹里某个文件夹的所有链接生成一屏卡片看板：每张卡展示该网页的真实截图，按网格并排，点击在新标签页打开。
 
