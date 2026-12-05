@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>隐私政策 · 咔嚓书签看板 (Kacha Bookmark Board)</title>
+<style>
+  :root {
+    --red: #D41020;
+    --ink: #1c1f24;
+    --ink-2: #4a515c;
+    --line: #e6e8ec;
+    --bg: #ffffff;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --ink:#e8eaee; --ink-2:#a8b0bb; --line:#2b2f36; --bg:#15171a; }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 48px 20px 80px;
+    background: var(--bg); color: var(--ink);
+    font: 16px/1.75 -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", "PingFang SC", sans-serif;
+  }
+  main { max-width: 760px; margin: 0 auto; }
+  .brand { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
+  .mark { width: 40px; height: 40px; border-radius: 9px; background: var(--red);
+          display: flex; align-items: center; justify-content: center; gap: 3px; flex: none; }
+  .mark i { display: block; width: 5px; height: 15px; background: #fff; }
+  h1 { font-size: 26px; line-height: 1.3; margin: 0; font-weight: 650; letter-spacing: .2px; }
+  .sub { color: var(--ink-2); font-size: 13.5px; margin: 6px 0 34px; }
+  h2 { font-size: 18px; margin: 40px 0 12px; font-weight: 650; }
+  h2::before { content: ""; display: inline-block; width: 4px; height: 15px; background: var(--red);
+               border-radius: 2px; margin-right: 9px; vertical-align: -2px; }
+  p, li { color: var(--ink); }
+  ul { padding-left: 22px; }
+  li { margin: 7px 0; }
+  .lead { border-left: 3px solid var(--red); padding: 4px 0 4px 16px; margin: 0 0 8px;
+          font-size: 17px; font-weight: 600; }
+  table { width: 100%; border-collapse: collapse; margin: 14px 0; font-size: 14.5px; }
+  th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--ink-2); font-weight: 600; white-space: nowrap; }
+  code { font-family: ui-monospace, Consolas, monospace; font-size: .92em;
+         background: rgba(128,128,128,.12); padding: 1px 5px; border-radius: 4px; }
+  .foot { margin-top: 52px; padding-top: 18px; border-top: 1px solid var(--line);
+          color: var(--ink-2); font-size: 13.5px; }
+  .en { margin-top: 64px; padding-top: 32px; border-top: 1px solid var(--line); }
+  a { color: var(--red); }
+</style>
+</head>
+<body>
+<main>
+
+  <div class="brand">
+    <div class="mark" aria-hidden="true"><i></i><i></i><i></i></div>
+    <h1>隐私政策</h1>
+  </div>
+  <div class="sub">咔嚓书签看板（Kacha Bookmark Board）· 生效日期：2026 年 12 月 5 日</div>
+
+  <p class="lead">一句话：这个扩展不收集、不上传、不出售你的任何数据。没有账号，没有统计，没有广告，没有第三方追踪。</p>
+
+  <h2>1. 我们收集什么</h2>
+  <p><strong>不收集任何数据。</strong>扩展没有服务器，没有分析埋点，没有遥测，也没有第三方 SDK。开发者无法看到你装了它、你的书签是什么、你截了哪些网页。</p>
+
+  <h2>2. 数据存在哪里</h2>
+  <p>所有内容都留在你自己的电脑上：</p>
+  <table>
+    <tr><th>内容</th><th>存放位置</th><th>说明</th></tr>
+    <tr>
+      <td>网页快照图片</td>
+      <td>浏览器本地数据库（IndexedDB，<code>bookmarkBoardShots</code>）</td>
+      <td>只在本机。超过 60 天或对应书签已删除时会自动清理。</td>
+    </tr>
+    <tr>
+      <td>界面设置<br>（列数、缩略图模式、当前文件夹）</td>
+      <td>扩展存储（<code>chrome.storage.sync</code>）</td>
+      <td>如果你开启了浏览器的账号同步，这些设置可能随账号同步到你的其他设备。<strong>其中不含书签内容，也不含任何截图。</strong></td>
+    </tr>
+    <tr>
+      <td>书签</td>
+      <td>你的浏览器书签库</td>
+      <td>扩展<strong>只读取</strong>（<code>getTree</code> / <code>getChildren</code> / <code>getSubTree</code>），从不新增、修改、移动或删除书签。</td>
+    </tr>
+  </table>
+
+  <h2>3. 什么时候会联网</h2>
+  <p>扩展本身不发送数据，但以下两种情况会用到网络，如实说明：</p>
+  <ul>
+    <li><strong>生成快照时</strong>：扩展会在你本机的后台小窗口里打开该书签的网址，以便截图。这等同于你自己在浏览器里访问该网页，网站方看到的是你的正常访问。</li>
+    <li><strong>使用「仅图标」缩略图模式时</strong>（该模式需你主动选择，默认不开启）：页面会向该书签所在网站请求 <code>/favicon.ico</code> 作为图标；若取不到，当前版本会向 Google 的公共 favicon 服务（<code>www.google.com/s2/favicons</code>）发送<strong>该网站的域名</strong>以获取图标。该请求不含你的账号、书签列表或其他信息。</li>
+  </ul>
+  <p>除此之外没有任何网络请求。默认的「标题封面」与「网页快照」模式不会因图标而发起上述请求。</p>
+
+  <h2>4. 为什么要这些权限</h2>
+  <table>
+    <tr><th>权限</th><th>用途</th></tr>
+    <tr><td><code>bookmarks</code></td><td>读取你的收藏夹结构和链接，才能把某个文件夹铺成看板。</td></tr>
+    <tr><td><code>tabs</code></td><td>创建后台小窗口、在其中打开目标网址并截图。</td></tr>
+    <tr><td><code>scripting</code></td><td>在截图前探测页面是否渲染完成，避免截到半成品。</td></tr>
+    <tr><td><code>storage</code></td><td>保存你的界面设置。</td></tr>
+    <tr><td><code>system.display</code></td><td>获取屏幕可用区域，把截图小窗放到屏幕边缘内，否则系统会拒绝截图坐标。</td></tr>
+    <tr><td>访问所有网站<br><code>&lt;all_urls&gt;</code></td><td>你收藏的网站可以是任何域名，扩展必须能打开它们才能截图。</td></tr>
+  </table>
+
+  <h2>5. 如何删除你的数据</h2>
+  <ul>
+    <li>单张或整个文件夹：在看板里右键卡片，选择「清除这张的快照」/「清除既有快照缓存」。</li>
+    <li>全部：在 <code>edge://extensions</code> 中移除本扩展，浏览器会一并删除它的本地数据库与设置。</li>
+  </ul>
+
+  <h2>6. 儿童与敏感数据</h2>
+  <p>本扩展不是面向儿童设计的产品，也不主动处理任何敏感个人信息。由于数据全部留在本机，开发者不接触、不存储你的任何内容。</p>
+
+  <h2>7. 政策变更</h2>
+  <p>如果功能变化导致数据处理方式变化，本页会同步更新并修改上方生效日期。重大变化会在扩展的版本说明中提示。</p>
+
+  <h2>8. 联系</h2>
+  <p>问题、疑问或数据相关的请求，请通过 GitHub Issues 联系：<br>
+  <a href="https://github.com/Amateurape/kacha-bookmark-board/issues">github.com/Amateurape/kacha-bookmark-board/issues</a></p>
+
+  <section class="en" lang="en">
+    <div class="brand">
+      <div class="mark" aria-hidden="true"><i></i><i></i><i></i></div>
+      <h1>Privacy Policy</h1>
+    </div>
+    <div class="sub">Kacha Bookmark Board · Effective December 5, 2026</div>
+
+    <p class="lead">In one sentence: this extension does not collect, upload, or sell any of your data. No account, no analytics, no ads, no third-party tracking.</p>
+
+    <h2>1. What we collect</h2>
+    <p><strong>Nothing.</strong> There is no server, no analytics, no telemetry, and no third-party SDK. The developer cannot see that you installed it, what your bookmarks are, or which pages you captured.</p>
+
+    <h2>2. Where data lives</h2>
+    <ul>
+      <li><strong>Page snapshots</strong> — stored in your browser's local IndexedDB database (<code>bookmarkBoardShots</code>), on your device only. Snapshots older than 60 days, or whose bookmarks were deleted, are removed automatically.</li>
+      <li><strong>Settings</strong> (column count, thumbnail mode, selected folder) — stored in <code>chrome.storage.sync</code>. If you have browser sync enabled, these settings may sync across your devices. They contain no bookmark content and no images.</li>
+      <li><strong>Bookmarks</strong> — read-only access (<code>getTree</code> / <code>getChildren</code> / <code>getSubTree</code>). The extension never creates, edits, moves, or deletes bookmarks.</li>
+    </ul>
+
+    <h2>3. When the network is used</h2>
+    <ul>
+      <li><strong>When generating snapshots</strong>, the extension opens the bookmarked URL in a small background window on your machine to capture it — equivalent to visiting that page yourself.</li>
+      <li><strong>In "Icons only" thumbnail mode</strong> (opt-in; off by default), the page requests <code>/favicon.ico</code> from the bookmarked site. If that fails, the current version requests the icon from Google's public favicon service (<code>www.google.com/s2/favicons</code>) by sending <strong>the site's domain only</strong> — no account, no bookmark list, no other information.</li>
+    </ul>
+    <p>No other network requests are made. The default "Title cover" and "Page snapshot" modes do not trigger the favicon requests above.</p>
+
+    <h2>4. Why each permission is needed</h2>
+    <ul>
+      <li><code>bookmarks</code> — read your bookmark tree to render a folder as a board.</li>
+      <li><code>tabs</code> — create the background window, open the target URL, capture it.</li>
+      <li><code>scripting</code> — probe whether the page has finished rendering before capturing.</li>
+      <li><code>storage</code> — save your interface settings.</li>
+      <li><code>system.display</code> — read the screen work area so the capture window can be placed inside visible bounds.</li>
+      <li><code>&lt;all_urls&gt;</code> — your bookmarks can point to any domain; the extension must be able to open them.</li>
+    </ul>
+
+    <h2>5. Deleting your data</h2>
+    <p>Right-click a card to clear a single snapshot, or use "Clear existing snapshot cache" for a folder's whole subtree. Removing the extension from <code>edge://extensions</code> deletes its local database and settings.</p>
+
+    <h2>6. Children and sensitive data</h2>
+    <p>This extension is not directed at children and does not intentionally process sensitive personal information. All data stays on your device; the developer has no access to it.</p>
+
+    <h2>7. Changes</h2>
+    <p>If a feature changes how data is handled, this page will be updated and the effective date revised. Material changes will be noted in the extension's release notes.</p>
+
+    <h2>8. Contact</h2>
+    <p>Questions or data requests: <a href="https://github.com/Amateurape/kacha-bookmark-board/issues">github.com/Amateurape/kacha-bookmark-board/issues</a></p>
+  </section>
+
+  <div class="foot">
+    咔嚓书签看板 / Kacha Bookmark Board · 由 Amateurape 发布 · 本页为商店审核与用户查阅用途，不加载任何第三方资源。
+  </div>
+
+</main>
+</body>
+</html>
