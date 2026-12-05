@@ -23,7 +23,7 @@ const SHOT_MAX_AGE = 60 * 24 * 60 * 60 * 1000; // 截图缓存最长保留 60 �
 const SHOT_TIMEOUT = 25000; // 单个截图硬超时（借鉴 Visual bookmarks）
 const CAPTURE_TIMEOUT = 8000; // captureVisibleTab 单独超时
 const VALID_MODES = ['title', 'icon'];
-const VALID_COLS = [4, 5, 6, 7, 8, 9, 10, 11, 12];
+const VALID_COLS = [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
 
 let bookmarkTree = [];
 let allFolders = [];

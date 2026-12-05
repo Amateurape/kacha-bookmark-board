@@ -276,6 +276,8 @@ main { padding: 20px; }
   aspect-ratio: 16 / 9;
   background: var(--surface-hover);
   overflow: hidden;
+  /* 作为容器查询上下文：封面内部的字号/内边距按卡片实际宽度缩放，见「标题封面」一节 */
+  container-type: inline-size;
 }
 .thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .thumb .fallback {
@@ -313,20 +315,22 @@ main { padding: 20px; }
 .empty { text-align: center; color: var(--text-muted); padding: 80px 20px; }
 
 /* ---------- 标题封面 ---------- */
+/* 尺寸全部用 cqw（= .thumb 宽度的 1%）+ clamp 下限/上限：随卡片宽窄等比缩放。
+   4 列时贴近原设计值；2–3 列放大（大卡里 17px 会显得空）；6 列及更窄缩小，避免固定字号挤爆 16:9 封面 */
 .title-cover {
   position: absolute;
   inset: 0;
   display: flex;
   flex-direction: column;
   justify-content: center;
-  gap: 8px;
-  padding: 18px;
+  gap: clamp(2px, 1.6cqw, 12px);
+  padding: clamp(6px, 3.4cqw, 28px);
   overflow: hidden;
 }
 .title-cover-text {
-  font-size: 17px;
+  font-size: clamp(10px, 6.6cqw, 24px);
   font-weight: 700;
-  line-height: 1.35;
+  line-height: 1.32;
   color: var(--cover-fg, #ffffff);
   display: -webkit-box;
   -webkit-line-clamp: 4;
@@ -334,21 +338,43 @@ main { padding: 20px; }
   overflow: hidden;
   word-break: break-word;
   text-shadow: var(--cover-shadow, 0 1px 3px rgba(0, 0, 0, 0.25));
+  /* 禁止被 flex 压缩，否则盒子矮于内容时 line-clamp 的省略号不生效、变成硬裁切 */
+  flex: none;
+  min-height: 0;
 }
 .title-cover-host {
-  font-size: 11px;
+  font-size: clamp(8px, 4.4cqw, 15px);
   color: var(--cover-fg-sub, rgba(255, 255, 255, 0.85));
   letter-spacing: 0.3px;
+  flex: none;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .title-cover-mark {
   position: absolute;
-  right: 14px;
-  top: 12px;
-  font-size: 11px;
+  right: clamp(6px, 3cqw, 18px);
+  top: clamp(5px, 2.6cqw, 16px);
+  font-size: clamp(8px, 4.4cqw, 13px);
   color: var(--cover-fg-sub, rgba(255, 255, 255, 0.7));
   border: 1px solid var(--cover-fg-line, rgba(255, 255, 255, 0.45));
   border-radius: 4px;
   padding: 1px 5px;
+}
+
+/* 窄卡（≤200px 宽，约 6 列起）：角标字号会掉到 8px 以下、且开始压住标题首行，直接隐藏。
+   它是纯装饰的说明标签，卡片正文里标题/域名都在，信息不丢。实测 5 列（213px）不重叠，故阈值取 200 */
+@container (max-width: 200px) {
+  .title-cover-mark { display: none; }
+  .title-cover-text { -webkit-line-clamp: 3; }
+}
+
+/* 更窄：行数逐档减，保证 16:9 封面的内高装得下（域名同步让位，卡片正文里本来就有） */
+@container (max-width: 150px) {
+  .title-cover-text { -webkit-line-clamp: 2; }
+}
+@container (max-width: 110px) {
+  .title-cover-host { display: none; }
 }
 
 @media (max-width: 900px) {
