@@ -292,9 +292,12 @@ main { padding: 20px; }
   background: var(--surface-hover);
 }
 
-.card-body { padding: 12px 14px 14px; }
+/* 正文区：字号随卡宽缩放（与封面同理，但方向相反）。
+   正文区高度原本固定 89px，2 列时只占卡高 22%、6 列时涨到 47%、12 列到 66%，
+   窄卡下显得拥挤。这里让宽卡维持 14px 不动，只把窄卡逐档调小。 */
+.card-body { padding: 12px 14px 14px; container-type: inline-size; }
 .card-title {
-  font-size: 14px;
+  font-size: clamp(12px, 6.4cqw, 14px);
   font-weight: 600;
   line-height: 1.4;
   display: -webkit-box;
@@ -305,11 +308,20 @@ main { padding: 20px; }
 }
 .card-host {
   margin-top: 6px;
-  font-size: 12px;
+  font-size: clamp(10.5px, 5cqw, 12px);
   color: var(--text-muted);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+/* 更窄的档位再降一级：8 列起 11px，10 列起 10.5px。
+   实测 2–4 列算出 ≥14px，clamp 取上限，观感与改动前完全一致 */
+@container (max-width: 110px) {
+  .card-title { font-size: 11px; }
+}
+@container (max-width: 80px) {
+  .card-title { font-size: 10.5px; }
+  .card-host { font-size: 10px; }
 }
 
 .empty { text-align: center; color: var(--text-muted); padding: 80px 20px; }
