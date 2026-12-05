@@ -97,7 +97,7 @@ body {
 .tree {
   flex: 1;
   overflow: auto;
-  padding: 6px 8px 12px;
+  padding: 12px 8px 12px;
 }
 
 .tree-row {
