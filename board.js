@@ -25,7 +25,10 @@ const versionEl = $('version');
 const CACHE_KEY = 'thumbCache';
 const CACHE_TTL = 7 * 24 * 60 * 60 * 1000;
 const SHOT_MAX_AGE = 60 * 24 * 60 * 60 * 1000; // 截图缓存最长保留 60 天
-const SHOT_TIMEOUT = 25000; // 单个截图硬超时（借鉴 Visual bookmarks）
+// 等待页面加载到 complete 的上限。原为 22 秒：B站/小红书这类页面持续请求、永不触发
+// complete，每张都要白等满 22 秒才开截。压到 10 秒后，这类站点单张省约 12 秒；
+// 等不到也只影响「多等一段稳定判据」，截图流程照常继续，不会因此判失败。
+const LOAD_WAIT = 10000;
 const CAPTURE_TIMEOUT = 8000; // captureVisibleTab 单独超时
 const VALID_MODES = ['title', 'icon'];
 const VALID_COLS = [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
@@ -706,7 +709,7 @@ async function captureShot(url) {
     await withTimeout(new Promise((res) => chrome.tabs.update(tabId, { url, muted: true }, res)), 5000, null);
     // 超时不再直接放弃：不少重页面在 complete 之前其实已经画出来了。
     // 继续往下截，只有连图都取不到时才判失败（错误信息保留「加载超时」以便区分）
-    const loaded = await waitComplete(tabId, SHOT_TIMEOUT - 3000);
+    const loaded = await waitComplete(tabId, LOAD_WAIT);
     // 放大到缩略图尺寸，坐标夹在屏幕内；focused 必须为 true，否则 Edge 不渲染、捕获会失败
     const rect = area
       ? clampRect(area.left + area.width - 970, area.top + area.height - 550, 960, 540, area)
