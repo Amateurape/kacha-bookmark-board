@@ -25,10 +25,11 @@ const versionEl = $('version');
 const CACHE_KEY = 'thumbCache';
 const CACHE_TTL = 7 * 24 * 60 * 60 * 1000;
 const SHOT_MAX_AGE = 60 * 24 * 60 * 60 * 1000; // 截图缓存最长保留 60 天
-// 等待页面加载到 complete 的上限。原为 22 秒：B站/小红书这类页面持续请求、永不触发
-// complete，每张都要白等满 22 秒才开截。压到 10 秒后，这类站点单张省约 12 秒；
-// 等不到也只影响「多等一段稳定判据」，截图流程照常继续，不会因此判失败。
+// 等待页面加载到 complete 的期望上限。B站/小红书这类页面持续请求、永不触发 complete，
+// 原本每张白等 22 秒才开截；10 秒到点就先看页面是否已经有内容，有内容立刻截。
 const LOAD_WAIT = 10000;
+// 兜底上限：10 秒到点后页面仍是空白（骨架/白屏）时，继续等到这里再截，避免截出空白图。
+const LOAD_WAIT_MAX = 20000;
 const CAPTURE_TIMEOUT = 8000; // captureVisibleTab 单独超时
 const VALID_MODES = ['title', 'icon'];
 const VALID_COLS = [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
@@ -660,6 +661,23 @@ async function openShotWindow() {
   return { winId: win.id, tabId: shotTabId, area };
 }
 
+// 轻量探针：判断页面是否已经"画出东西"（而不是仍停在白屏/骨架）
+// 用于超时后的分级决策——有内容的页面提前开截，空白页面继续等。
+async function probeDom(tabId) {
+  try {
+    const [r] = await withTimeout(chrome.scripting.executeScript({
+      target: { tabId },
+      func: () => ({
+        nodes: document.getElementsByTagName('*').length,
+        text: document.body && document.body.innerText ? document.body.innerText.trim().length : 0
+      })
+    }), 2500, null);
+    return (r && r.result) || null;
+  } catch {
+    return null; // 不可注入（内置页等）→ 当作没有内容，走保守分支
+  }
+}
+
 // 等待页面"真正渲染完"：complete 只代表文档加载完，SPA 之后还有大段 JS 渲染。
 // 判据：DOM 节点数连续几轮不变（说明渲染停下），且图片基本加载完。
 async function waitStable(tabId, minWait, maxWait) {
@@ -709,7 +727,16 @@ async function captureShot(url) {
     await withTimeout(new Promise((res) => chrome.tabs.update(tabId, { url, muted: true }, res)), 5000, null);
     // 超时不再直接放弃：不少重页面在 complete 之前其实已经画出来了。
     // 继续往下截，只有连图都取不到时才判失败（错误信息保留「加载超时」以便区分）
-    const loaded = await waitComplete(tabId, LOAD_WAIT);
+    // 分级等待：先等 10 秒；到点后看页面是否已经有内容 —— 有就立刻开截（省时），
+    // 还是空白就继续等到兜底上限（保成功率）。超时都不判失败，只有连图都取不到才抛。
+    let loaded = await waitComplete(tabId, LOAD_WAIT);
+    if (!loaded) {
+      const probe = await probeDom(tabId);
+      // 阈值偏严，专门避开「骨架屏」：骨架占位符也能凑出上百个节点，
+      // 一旦误判成"有内容"就会拍到半成品，所以要求节点数或可见文字明显到位。
+      const hasContent = !!probe && (probe.nodes >= 150 || probe.text >= 400);
+      if (!hasContent) loaded = await waitComplete(tabId, LOAD_WAIT_MAX - LOAD_WAIT);
+    }
     // 放大到缩略图尺寸，坐标夹在屏幕内；focused 必须为 true，否则 Edge 不渲染、捕获会失败
     const rect = area
       ? clampRect(area.left + area.width - 970, area.top + area.height - 550, 960, 540, area)
@@ -719,8 +746,9 @@ async function captureShot(url) {
     await withTimeout(new Promise((res) => chrome.windows.update(winId, updateInfo, res)), 5000, null);
 
     // 放大后页面要重新排版 + 重新触发懒加载，这里等它真正稳定下来再截
-    // 加载已超时的页面不再等满 6 秒判据，只给 1.5 秒重新排版的机会
-    await waitStable(tabId, loaded ? 1000 : 400, loaded ? 6000 : 1500);
+    // 超时页面上限放到 4 秒：waitStable 一旦判定稳定就立刻返回，稳定页面约 1.6 秒收工，
+    // 只有持续变动的页面才吃满 4 秒。给足窗口是为了消掉「拍到半成品」。
+    await waitStable(tabId, loaded ? 1000 : 800, loaded ? 6000 : 4000);
 
     // 先确认窗口真的画出一帧：聚焦后立刻抓常常拿到空帧（image readback failed）
     try {
