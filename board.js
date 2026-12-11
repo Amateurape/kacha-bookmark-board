@@ -721,8 +721,33 @@ async function waitStable(tabId, minWait, maxWait) {
   return false;
 }
 
+// 复用已存在的截图窗口：省掉每张的创建/销毁开销（实测每张 0.6–1.4 秒，
+// 主要花在 windows.create 起渲染进程、forceCloseWindow 的多次跨进程调用、以及登记用的 storage 读写）。
+// 窗口被用户关掉或已失效时自动重建，不影响下一张。
+async function ensureShotWindow() {
+  if (shotWinId !== null && shotTabId !== null) {
+    const alive = await withTimeout(new Promise((res) => {
+      try {
+        // populate:true —— 连标签页一起校验：用户可能关掉了小窗里的标签页而窗还在，
+        // 那样后续 tabs.update 会静默失败、白等一整个加载超时。
+        chrome.windows.get(shotWinId, { populate: true }, (w) => {
+          const err = chrome.runtime.lastError; // 先读掉，避免控制台报未处理的 runtime.lastError
+          const hasTab = !err && w && Array.isArray(w.tabs) && w.tabs.some((t) => t.id === shotTabId);
+          res(!!hasTab);
+        });
+      } catch { res(false); }
+    }), 1500, false);
+    if (alive) return { winId: shotWinId, tabId: shotTabId, area: await getWorkArea() };
+    const deadWin = shotWinId;
+    shotWinId = null; shotTabId = null; // 窗口已不存在或标签页被关，走重建
+    await forceCloseWindow(deadWin); // 万一窗口还在、只是标签页没了，先关掉，别留孤儿窗口
+  }
+  return openShotWindow();
+}
+
 async function captureShot(url) {
-  const { winId, tabId, area } = await openShotWindow();
+  const { winId, tabId, area } = await ensureShotWindow();
+  let ok = false;
   try {
     await withTimeout(new Promise((res) => chrome.tabs.update(tabId, { url, muted: true }, res)), 5000, null);
     // 超时不再直接放弃：不少重页面在 complete 之前其实已经画出来了。
@@ -780,10 +805,20 @@ async function captureShot(url) {
     }
     if (!dataUrl) throw new Error(loaded ? '快照失败（重试 3 次仍未取得图像）' : '加载超时');
     await putCachedShot(url, dataUrl);
+    ok = true;
     return dataUrl;
   } finally {
-    shotWinId = null; shotTabId = null;
-    await forceCloseWindow(winId); // 带超时 + 绕开 beforeunload，绝不让关窗卡住整个批次
+    if (ok) {
+      // 成功：窗口留着给下一张复用，只缩回 1×1 并让出焦点，不挡屏幕。
+      // 必须 await —— 否则缩窗可能排到下一张的放大之后，导致截到 1×1 的空帧。
+      await withTimeout(new Promise((res) => {
+        try { chrome.windows.update(winId, { width: 1, height: 1, focused: false }, res); } catch { res(); }
+      }), 3000, null);
+    } else {
+      // 失败：窗口状态可能已脏（页面卡死、渲染进程崩），关掉重建更稳
+      shotWinId = null; shotTabId = null;
+      await forceCloseWindow(winId); // 带超时 + 绕开 beforeunload，绝不让关窗卡住整个批次
+    }
   }
 }
 
@@ -959,6 +994,7 @@ async function generateScreenshots(force, deep = true) {
   } finally {
     batchRunning = false;
     setShotBtnRunning(false);
+    await closeShotWindow(); // 批次结束（含中途停止）统一关掉复用的截图窗口
   }
 
   if (token !== renderToken) return;
@@ -1179,6 +1215,7 @@ async function refreshOneShot(card) {
     setStatus(`这张重拍失败：${e && e.message ? e.message : String(e)}（原图保留）`);
   } finally {
     oneRunning = false;
+    await closeShotWindow(); // 单张重拍不保留复用的窗口，避免桌面上留一个隐形小窗
   }
   statsCache = null;
   refreshShotStats({ reuse: false });
