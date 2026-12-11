@@ -19,7 +19,31 @@ try:
 except Exception as e:
     sys.exit(f"✗ manifest.json 解析失败：{e}")
 
-version, name = m["version"], m["name"]
+version, raw_name = m["version"], m["name"]
+
+# manifest 的 name/description 用了 __MSG_ 占位符时，解析出真实名称用于打印，
+# 并校验 _locales 是否完整（缺 default_locale 或缺 key 会导致扩展直接加载失败）
+name = raw_name
+if raw_name.startswith("__MSG_") and raw_name.endswith("__"):
+    key = raw_name[6:-2]
+    loc = m.get("default_locale")
+    if not loc:
+        sys.exit("✗ manifest 用了 __MSG_ 占位符但没有 default_locale")
+    mp = pathlib.Path("_locales") / loc / "messages.json"
+    if not mp.exists():
+        sys.exit(f"✗ 找不到 {mp}")
+    msgs = json.load(open(mp, encoding="utf-8"))
+    if key not in msgs:
+        sys.exit(f"✗ {mp} 里缺少 key「{key}」")
+    name = msgs[key].get("message", raw_name)
+    for loc_dir in sorted(pathlib.Path("_locales").iterdir()):
+        f = loc_dir / "messages.json"
+        if not loc_dir.is_dir() or not f.exists():
+            continue
+        d = json.load(open(f, encoding="utf-8"))
+        missing = [k for k in msgs if k not in d]
+        if missing:
+            sys.exit(f"✗ {f} 缺少 key：{', '.join(missing)}")
 
 # 商店硬性要求：包里不能有 key 字段（Chrome 直接拒收，Edge 也不认）
 if "key" in m:

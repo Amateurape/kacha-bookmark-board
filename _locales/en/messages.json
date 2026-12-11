@@ -1,0 +1,14 @@
+{
+  "extName": {
+    "message": "Kacha Bookmark Board",
+    "description": "Extension name shown in the browser toolbar, extensions page and store listing."
+  },
+  "extDesc": {
+    "message": "A real screenshot for every bookmark — turn your Edge favorites into a visual card board.",
+    "description": "Short description shown under the name in the extensions page and store listing."
+  },
+  "actionTitle": {
+    "message": "Open Kacha Bookmark Board",
+    "description": "Tooltip shown when hovering the toolbar icon."
+  }
+}

@@ -704,8 +704,9 @@ async function captureShot(url) {
   const { winId, tabId, area } = await openShotWindow();
   try {
     await withTimeout(new Promise((res) => chrome.tabs.update(tabId, { url, muted: true }, res)), 5000, null);
-    const ok = await waitComplete(tabId, SHOT_TIMEOUT - 3000);
-    if (!ok) throw new Error('加载超时');
+    // 超时不再直接放弃：不少重页面在 complete 之前其实已经画出来了。
+    // 继续往下截，只有连图都取不到时才判失败（错误信息保留「加载超时」以便区分）
+    const loaded = await waitComplete(tabId, SHOT_TIMEOUT - 3000);
     // 放大到缩略图尺寸，坐标夹在屏幕内；focused 必须为 true，否则 Edge 不渲染、捕获会失败
     const rect = area
       ? clampRect(area.left + area.width - 970, area.top + area.height - 550, 960, 540, area)
@@ -715,17 +716,26 @@ async function captureShot(url) {
     await withTimeout(new Promise((res) => chrome.windows.update(winId, updateInfo, res)), 5000, null);
 
     // 放大后页面要重新排版 + 重新触发懒加载，这里等它真正稳定下来再截
-    await waitStable(tabId, 1000, 6000);
+    // 加载已超时的页面不再等满 6 秒判据，只给 1.5 秒重新排版的机会
+    await waitStable(tabId, loaded ? 1000 : 400, loaded ? 6000 : 1500);
+
+    // 先确认窗口真的画出一帧：聚焦后立刻抓常常拿到空帧（image readback failed）
+    try {
+      await withTimeout(chrome.scripting.executeScript({
+        target: { tabId },
+        func: () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(true))))
+      }), 2000, null);
+    } catch { /* 注入失败不影响主流程 */ }
 
     // 捕获可能遇到 "image readback failed"：窗口聚焦后还没真正绘出像素。
     // 策略：等待 + 最多 3 次捕获，每次失败后重新聚焦并延长等待（小红书这类重页面尤其需要）。
     let dataUrl = null;
     for (let attempt = 0; attempt < 3; attempt++) {
-      await sleep(700 + attempt * 700); // 依次等 0.7s / 1.4s / 2.1s
+      await sleep(400 + attempt * 400); // 依次等 0.4s / 0.8s / 1.2s
       try {
         // 重聚焦，确保窗口处于前台并被渲染
         await withTimeout(new Promise((res) => chrome.windows.update(winId, { focused: true }, res)), 3000, null);
-        await sleep(200);
+        await sleep(150);
         dataUrl = await withTimeout(
           new Promise((resolve, reject) => chrome.tabs.captureVisibleTab(winId, { format: 'jpeg', quality: 70 }, (d) => {
             if (chrome.runtime.lastError) reject(new Error(chrome.runtime.lastError.message));
@@ -737,7 +747,7 @@ async function captureShot(url) {
       if (typeof dataUrl === 'string' && dataUrl.startsWith('data:image/')) break;
       dataUrl = null;
     }
-    if (!dataUrl) throw new Error('快照失败（重试 3 次仍未取得图像）');
+    if (!dataUrl) throw new Error(loaded ? '快照失败（重试 3 次仍未取得图像）' : '加载超时');
     await putCachedShot(url, dataUrl);
     return dataUrl;
   } finally {
@@ -881,7 +891,7 @@ async function generateScreenshots(force, deep = true) {
         skipped += 1; // 已有缓存：跳过，不重拍也不重贴（卡片上本来就在显示）
       } else {
         try { shot = await captureShot(url); fresh += 1; }
-        catch (e) { errors.push(hostOf(url) + ': ' + (e && e.message ? e.message : String(e))); shot = null; }
+        catch (e) { errors.push({ url, title: link.title, msg: e && e.message ? e.message : String(e) }); shot = null; }
       }
       if (token !== renderToken) { stopped = true; break; }
       if (shot) {
@@ -892,6 +902,29 @@ async function generateScreenshots(force, deep = true) {
       setStatus(`快照 ${done}/${links.length} · ${hostOf(url) || '链接'}（${scope}，需新拍 ${need} 张，点按钮可停）`);
       renderStatsRunning(links.length, done, startedAt);
     }
+
+    // 自动补拍一轮：失败的多数是冷连接或窗口没抢到前台，隔一会儿重试大多能成。
+    // 只补一轮，避免在真正打不开的页面上反复耗时间
+    if (errors.length && token === renderToken && !shotStopRequested) {
+      const retry = errors.slice();
+      errors.length = 0;
+      for (let i = 0; i < retry.length; i++) {
+        if (token !== renderToken || shotStopRequested) {
+          for (let k = i; k < retry.length; k++) errors.push(retry[k]); // 没机会重试的原样记回去
+          break;
+        }
+        const item = retry[i];
+        setStatus(`自动补拍失败的 ${i + 1}/${retry.length} · ${hostOf(item.url) || '链接'}`);
+        try {
+          const shot = await captureShot(item.url);
+          fresh += 1;
+          const card = cardByUrl.get(item.url);
+          if (card) applyShotToCard(card, shot, item.title, item.url);
+        } catch (e) {
+          errors.push({ url: item.url, title: item.title, msg: e && e.message ? e.message : String(e) });
+        }
+      }
+    }
   } finally {
     batchRunning = false;
     setShotBtnRunning(false);
@@ -901,7 +934,7 @@ async function generateScreenshots(force, deep = true) {
   if (stopped) {
     setStatus(`已停止：处理 ${done}/${links.length}，新拍 ${fresh} 张${errors.length ? `，失败 ${errors.length} 张` : ''}（再点按钮继续，已拍好的不会重拍）`);
   } else if (errors.length) {
-    setStatus(`完成 ${done}/${links.length}，失败 ${errors.length}：${errors[0]}（再点一次只补拍失败的；也可右键单张重拍）`);
+    setStatus(`完成 ${done}/${links.length}，失败 ${errors.length}：${errors[0].msg}（已自动补拍过一轮；再点一次只补这些，也可右键单张重拍）`);
   } else if (!fresh) {
     setStatus(`该文件夹${folders ? `连同 ${folders} 个子文件夹` : ''}的快照已是最新（共 ${links.length} 张）。想重拍某一张，右键点那张卡片`);
   } else if (skipped) {
