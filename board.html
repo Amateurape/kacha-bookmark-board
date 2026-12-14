@@ -3,71 +3,72 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>咔嚓书签看板</title>
+  <title data-i18n="app.title">咔嚓书签看板</title>
   <link rel="stylesheet" href="board.css">
+  <script src="i18n.js"></script>
 </head>
 <body>
   <div class="app">
     <aside class="sidebar">
       <div class="sidebar-head">
-        <h1>咔嚓书签看板</h1>
-        <button id="collapse-btn" type="button" class="icon-btn" title="收起侧边栏">‹</button>
+        <h1 data-i18n="app.title">咔嚓书签看板</h1>
+        <button id="collapse-btn" type="button" class="icon-btn" data-i18n-title="sidebar.collapse" title="收起侧边栏">‹</button>
       </div>
-      <nav id="tree" class="tree" aria-label="收藏夹文件夹"></nav>
+      <nav id="tree" class="tree" data-i18n-aria="tree.aria" aria-label="收藏夹文件夹"></nav>
       <div class="sidebar-foot">
         <div id="shot-stats" class="shot-stats" aria-live="polite">
           <div class="shot-stats-row">
-            <span class="shot-stats-label">共计收藏链接</span>
+            <span class="shot-stats-label" data-i18n="stats.totalLabel">共计收藏链接</span>
             <span class="shot-stats-value muted">—</span>
           </div>
           <div class="shot-stats-row">
-            <span class="shot-stats-label">待更新快照</span>
+            <span class="shot-stats-label" data-i18n="stats.needLabel">待更新快照</span>
             <span class="shot-stats-value muted">—</span>
           </div>
           <div class="shot-stats-row">
-            <span class="shot-stats-label">预计耗时</span>
+            <span class="shot-stats-label" data-i18n="stats.etaLabel">预计耗时</span>
             <span class="shot-stats-value muted">—</span>
           </div>
         </div>
-        <button id="shot-btn" type="button" class="side-btn" title="为选中文件夹及其所有子文件夹生成快照：已有的自动跳过，运行中再点一下即停止。要单独重拍某一张，右键点那张卡片">生成 / 更新快照</button>
-        <button id="clear-btn" type="button" class="side-btn ghost" title="清除选中文件夹及其所有子文件夹的既有快照缓存，不影响其他文件夹，不重新抓取">清除既有快照缓存</button>
+        <button id="shot-btn" type="button" class="side-btn" data-i18n="btn.shot" data-i18n-title="btn.shotTitle" title="为选中文件夹及其所有子文件夹生成快照：已有的自动跳过。要单独重拍某一张，右键点那张卡片">生成 / 更新快照</button>
+        <button id="clear-btn" type="button" class="side-btn ghost" data-i18n="btn.clear" data-i18n-title="btn.clearTitle" title="清除选中文件夹及其所有子文件夹的既有快照缓存，不影响其他文件夹，不重新抓取">清除既有快照缓存</button>
         <div id="version" class="version"></div>
       </div>
     </aside>
 
-    <button id="expand-btn" type="button" class="expand-btn" title="展开侧边栏" hidden>›</button>
+    <button id="expand-btn" type="button" class="expand-btn" data-i18n-title="sidebar.expand" title="展开侧边栏" hidden>›</button>
 
     <div class="main">
       <header class="toolbar">
         <div class="toolbar-row">
-          <span id="current-path" class="current-path">读取中…</span>
+          <span id="current-path" class="current-path" data-i18n="app.loading">读取中…</span>
           <div class="grow"></div>
           <label class="field">
-            <span>每行</span>
-            <select id="columns-select" title="每行显示的卡片数">
-              <option value="2">2 个</option>
-              <option value="3">3 个</option>
-              <option value="4">4 个</option>
-              <option value="5">5 个</option>
-              <option value="6" selected>6 个</option>
-              <option value="7">7 个</option>
-              <option value="8">8 个</option>
-              <option value="9">9 个</option>
-              <option value="10">10 个</option>
-              <option value="11">11 个</option>
-              <option value="12">12 个</option>
+            <span data-i18n="tb.perRow">每行</span>
+            <select id="columns-select" data-i18n-title="tb.perRowHint" title="每行显示的卡片数">
+              <option value="2" data-i18n="tb.columns" data-n="2">2 个</option>
+              <option value="3" data-i18n="tb.columns" data-n="3">3 个</option>
+              <option value="4" data-i18n="tb.columns" data-n="4">4 个</option>
+              <option value="5" data-i18n="tb.columns" data-n="5">5 个</option>
+              <option value="6" data-i18n="tb.columns" data-n="6" selected>6 个</option>
+              <option value="7" data-i18n="tb.columns" data-n="7">7 个</option>
+              <option value="8" data-i18n="tb.columns" data-n="8">8 个</option>
+              <option value="9" data-i18n="tb.columns" data-n="9">9 个</option>
+              <option value="10" data-i18n="tb.columns" data-n="10">10 个</option>
+              <option value="11" data-i18n="tb.columns" data-n="11">11 个</option>
+              <option value="12" data-i18n="tb.columns" data-n="12">12 个</option>
             </select>
           </label>
           <label class="field">
-            <span>缩略图</span>
-            <select id="thumb-mode-select" title="选择缩略图来源">
-              <option value="title" selected>标题封面（推荐）</option>
-              <option value="icon">仅图标</option>
+            <span data-i18n="tb.thumb">缩略图</span>
+            <select id="thumb-mode-select" data-i18n-title="tb.thumbHint" title="选择缩略图来源">
+              <option value="title" data-i18n="tb.modeTitle" selected>标题封面（推荐）</option>
+              <option value="icon" data-i18n="tb.modeIcon">仅图标</option>
             </select>
           </label>
         </div>
         <div class="toolbar-row sub-row">
-          <input id="search-input" type="search" placeholder="筛选标题或网址…" autocomplete="off">
+          <input id="search-input" type="search" data-i18n-placeholder="tb.search" placeholder="筛选标题或网址…" autocomplete="off">
           <span id="status" class="status"></span>
         </div>
       </header>
@@ -75,7 +76,7 @@
       <main>
         <div id="grid" class="grid"></div>
         <div id="empty" class="empty" hidden>
-          <p id="empty-text">没有找到含链接的文件夹</p>
+          <p id="empty-text" data-i18n="empty.noLinks">没有找到含链接的文件夹</p>
         </div>
       </main>
     </div>
